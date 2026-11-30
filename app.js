@@ -416,11 +416,10 @@ function sheetHTML(g, card) {
   if (g.layout !== "landscape") return cardHTML(g, card);
   const photo = g.hostPhoto
     ? `<div class="host-photo"><img src="${g.hostPhoto}" alt=""></div>`
-    : `<div class="host-photo empty">${fishSVG(90, "#CFDCDA")}</div>`;
+    : `<div class="host-photo empty">${fishSVG(70, "#CFDCDA")}</div>`;
   return `<div class="sheet landscape">
     <div class="card-crop">${cardHTML(g, card)}</div>
     <div class="host">
-      <div class="host-lid"></div>
       ${photo}
       ${g.hostCaption ? `<div class="host-caption">${esc(g.hostCaption)}</div>` : ""}
     </div>
@@ -741,7 +740,7 @@ function renderLayoutControls(g) {
       <button role="radio" class="${landscape ? "on" : ""}" aria-checked="${landscape}" data-action="layout" data-layout="landscape">Landscape + host photo</button>
     </div>
     ${landscape ? `
-      <p>One card per page, US Letter <b>landscape</b>: the card on the left, a photo of the host on the right.</p>
+      <p>One card per page, US Letter <b>landscape</b>: the card on the left, a 3 × 3 inch photo of the host on the right.</p>
       <div class="photo-row">
         ${g.hostPhoto ? `<img class="photo-thumb" src="${g.hostPhoto}" alt="Host photo">` : `<span class="photo-thumb empty">${fishSVG(34, "rgba(191,232,228,.5)")}</span>`}
         <div class="photo-buttons">
