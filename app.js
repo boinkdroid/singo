@@ -294,6 +294,9 @@ function makeGame(playlistID, playlistName, songs, cardCount, freeSpace) {
     code: Array.from({ length: 4 }, () => alphabet[Math.floor(rnd() * alphabet.length)]).join(""),
     played: [],
     pattern: "line",
+    layout: "portrait",
+    hostPhoto: null,
+    hostCaption: null,
   };
 }
 
@@ -408,7 +411,23 @@ function freeSVG() {
   </svg>`;
 }
 
+/** One printed page: the portrait card, or (landscape) the card on the left and the host photo on the right. */
 function sheetHTML(g, card) {
+  if (g.layout !== "landscape") return cardHTML(g, card);
+  const photo = g.hostPhoto
+    ? `<div class="host-photo"><img src="${g.hostPhoto}" alt=""></div>`
+    : `<div class="host-photo empty">${fishSVG(90, "#CFDCDA")}</div>`;
+  return `<div class="sheet landscape">
+    <div class="card-crop">${cardHTML(g, card)}</div>
+    <div class="host">
+      <div class="host-lid"></div>
+      ${photo}
+      ${g.hostCaption ? `<div class="host-caption">${esc(g.hostCaption)}</div>` : ""}
+    </div>
+  </div>`;
+}
+
+function cardHTML(g, card) {
   const digits = Math.max(3, String(g.cards.length).length);
   const cells = card.cells.map((i) => {
     if (i == null) return `<div class="cell free">${freeSVG()}</div>`;
@@ -688,7 +707,7 @@ async function viewGame(id) {
 
     <section class="panel">
       <h2>Print the cards</h2>
-      <p>One card per page on US Letter paper. This opens your browser's print dialog.</p>
+      <div id="layout-controls"></div>
       <ul class="tips">
         <li>Choose your printer, or <b>Save as PDF</b> to keep a file.</li>
         <li>Under <i>More settings</i>: Margins <b>None</b>, turn on <b>Background graphics</b>, turn off <b>Headers and footers</b>.</li>
@@ -706,14 +725,87 @@ async function viewGame(id) {
 
     <p style="text-align:center"><button class="link danger" data-action="delete">Delete this game</button></p>`;
 
+  renderLayoutControls(g);
   await fontsReady();
   if (currentGameId() !== id) return;
+  renderCards(g);
+}
+
+function renderLayoutControls(g) {
+  const box = $("#layout-controls");
+  if (!box) return;
+  const landscape = g.layout === "landscape";
+  box.innerHTML = `
+    <div class="tabs" role="radiogroup" aria-label="Card layout">
+      <button role="radio" class="${landscape ? "" : "on"}" aria-checked="${!landscape}" data-action="layout" data-layout="portrait">Portrait</button>
+      <button role="radio" class="${landscape ? "on" : ""}" aria-checked="${landscape}" data-action="layout" data-layout="landscape">Landscape + host photo</button>
+    </div>
+    ${landscape ? `
+      <p>One card per page, US Letter <b>landscape</b>: the card on the left, a photo of the host on the right.</p>
+      <div class="photo-row">
+        ${g.hostPhoto ? `<img class="photo-thumb" src="${g.hostPhoto}" alt="Host photo">` : `<span class="photo-thumb empty">${fishSVG(34, "rgba(191,232,228,.5)")}</span>`}
+        <div class="photo-buttons">
+          <label class="btn small">${g.hostPhoto ? "Change photo" : "Add host photo"}<input type="file" accept="image/*" data-input="photo" hidden></label>
+          ${g.hostPhoto ? `<button class="link" data-action="removePhoto">Remove photo</button>` : ""}
+        </div>
+      </div>
+      <input type="text" data-input="caption" maxlength="60" value="${esc(g.hostCaption || "")}" placeholder="Caption under the photo (optional)" aria-label="Caption under the photo">
+      <p class="small">If the print dialog shows portrait, set Layout to <b>Landscape</b>.</p>
+    ` : `<p>One card per page on US Letter paper. This opens your browser's print dialog.</p>`}`;
+}
+
+/** Builds every printable page (and the 2-card preview) for the game's current layout. */
+function renderCards(g) {
+  const landscape = g.layout === "landscape";
+  let pageStyle = $("#page-style");
+  if (!pageStyle) {
+    pageStyle = document.createElement("style");
+    pageStyle.id = "page-style";
+    document.head.appendChild(pageStyle);
+  }
+  pageStyle.textContent = `@page { size: letter ${landscape ? "landscape" : "portrait"}; margin: 0; }`;
   $("#print-root").innerHTML = g.cards.map((c) => sheetHTML(g, c)).join("");
-  $("#preview").innerHTML = g.cards.slice(0, 2).map((c) => sheetHTML(g, c)).join("") +
-    `<p class="small">Preview of ${Math.min(2, g.cards.length)} of ${g.cards.length} cards</p>`;
+  const preview = $("#preview");
+  if (preview) {
+    preview.innerHTML = g.cards.slice(0, 2).map((c) => sheetHTML(g, c)).join("") +
+      `<p class="small">Preview of ${Math.min(2, g.cards.length)} of ${g.cards.length} cards</p>`;
+  }
   const btn = $("#print-btn");
-  btn.disabled = false;
-  btn.textContent = `Print ${g.cards.length} cards`;
+  if (btn) {
+    btn.disabled = false;
+    btn.textContent = `Print ${g.cards.length} cards`;
+  }
+}
+
+/** Shrinks a photo to a JPEG data URL small enough to keep in localStorage with the game. */
+async function photoDataURL(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const k = Math.min(1, 1200 / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(img.naturalWidth * k);
+    canvas.height = Math.round(img.naturalHeight * k);
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", 0.82);
+  } catch {
+    throw new Error("Couldn't open that photo. Try a JPG or PNG.");
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** Saves a change to the open game and redraws its layout controls and cards. */
+function updateCards(change, controls = true) {
+  const g = Games.update(currentGameId(), change);
+  if (!g) return;
+  if (controls) renderLayoutControls(g);
+  renderCards(g);
 }
 
 function viewHost(id) {
@@ -835,6 +927,8 @@ const actions = {
     location.replace(`#/game/${g.id}`);
   },
   print: () => window.print(),
+  layout: (el) => updateCards((g) => { g.layout = el.dataset.layout; }),
+  removePhoto: () => updateCards((g) => { g.hostPhoto = null; }),
   rename: () => {
     const id = currentGameId();
     const g = Games.get(id);
@@ -881,12 +975,17 @@ document.addEventListener("click", (e) => {
   actions[el.dataset.action]?.(el);
 });
 
+let captionTimer = null;
 document.addEventListener("input", (e) => {
   const el = e.target;
   switch (el.dataset.input) {
     case "plsearch": return renderPlaylistList(el.value);
     case "songsearch": state.search = el.value; return refreshHost();
     case "cardno": state.cardNumber = el.value; return refreshHost();
+    case "caption":
+      clearTimeout(captionTimer);
+      captionTimer = setTimeout(() => updateCards((g) => { g.hostCaption = el.value.trim() || null; }, false), 250);
+      return;
     case "count": {
       const n = parseInt(el.value, 10);
       if (n >= 1 && n <= MAX_CARDS) {
@@ -905,6 +1004,13 @@ document.addEventListener("change", (e) => {
     case "free": store.set("freeSpace", el.checked); return renderSetup();
     case "pattern": Games.update(currentGameId(), (g) => { g.pattern = el.value; }); return refreshHost();
     case "follow": setFollow(el.checked); return refreshHost();
+    case "photo": {
+      const file = el.files?.[0];
+      if (!file) return;
+      return photoDataURL(file)
+        .then((data) => updateCards((g) => { g.hostPhoto = data; }))
+        .catch(showError);
+    }
   }
 });
 
