@@ -295,6 +295,7 @@ function makeGame(playlistID, playlistName, songs, cardCount, freeSpace) {
     played: [],
     pattern: "line",
     layout: "portrait",
+    showArtists: false,
     hostPhoto: null,
     hostCaption: null,
   };
@@ -350,13 +351,13 @@ const fishSVG = (w = 80, color = "#F28B5B") =>
 // ---------------------------------------------------------------- printable cards
 const fitCache = new Map();
 let measureEl = null;
-const songHTML = (s, size) =>
+const songHTML = (s, size, withArtist) =>
   `<div class="t" style="font-size:${size}pt">${esc(s.title)}</div>` +
-  (s.artist ? `<div class="a" style="font-size:${Math.max(6, size * 0.72).toFixed(1)}pt">${esc(s.artist)}</div>` : "");
+  (withArtist && s.artist ? `<div class="a" style="font-size:${Math.max(6, size * 0.72).toFixed(1)}pt">${esc(s.artist)}</div>` : "");
 
-/** Largest font size (pt) at which a song's title + artist fit inside a card cell. */
-function fitSong(song) {
-  const key = song.title + "|" + song.artist;
+/** Largest font size (pt) at which a song's title (and artist, if shown) fit inside a card cell. */
+function fitSong(song, withArtist) {
+  const key = song.title + "|" + (withArtist ? song.artist : "");
   if (fitCache.has(key)) return fitCache.get(key);
   if (!measureEl) {
     const wrap = document.createElement("div");
@@ -367,8 +368,8 @@ function fitSong(song) {
   }
   const maxPx = 79.2 * 96 / 72;
   let result = { size: 6, squeeze: true };
-  for (let size = 13.5; size >= 6; size -= 0.5) {
-    measureEl.innerHTML = songHTML(song, size);
+  for (let size = withArtist ? 13.5 : 16; size >= 6; size -= 0.5) {
+    measureEl.innerHTML = songHTML(song, size, withArtist);
     if (measureEl.offsetHeight <= maxPx && measureEl.scrollWidth <= measureEl.clientWidth + 0.5) {
       result = { size, squeeze: false };
       break;
@@ -431,8 +432,8 @@ function cardHTML(g, card) {
   const cells = card.cells.map((i) => {
     if (i == null) return `<div class="cell free">${freeSVG()}</div>`;
     const s = g.songs[i];
-    const fit = fitSong(s);
-    return `<div class="cell"><div class="cell-text${fit.squeeze ? " squeeze" : ""}">${songHTML(s, fit.size)}</div></div>`;
+    const fit = fitSong(s, !!g.showArtists);
+    return `<div class="cell"><div class="cell-text${fit.squeeze ? " squeeze" : ""}">${songHTML(s, fit.size, !!g.showArtists)}</div></div>`;
   }).join("");
   return `<div class="sheet">
     ${tankSVG(card.number)}
@@ -739,6 +740,7 @@ function renderLayoutControls(g) {
       <button role="radio" class="${landscape ? "" : "on"}" aria-checked="${!landscape}" data-action="layout" data-layout="portrait">Portrait</button>
       <button role="radio" class="${landscape ? "on" : ""}" aria-checked="${landscape}" data-action="layout" data-layout="landscape">Landscape + host photo</button>
     </div>
+    <label class="check"><input type="checkbox" data-input="artists" ${g.showArtists ? "checked" : ""}> Show artists under the song names</label>
     ${landscape ? `
       <p>One card per page, US Letter <b>landscape</b>: the card on the left, a 3 × 3 inch photo of the host on the right.</p>
       <div class="photo-row">
@@ -1003,6 +1005,7 @@ document.addEventListener("change", (e) => {
     case "free": store.set("freeSpace", el.checked); return renderSetup();
     case "pattern": Games.update(currentGameId(), (g) => { g.pattern = el.value; }); return refreshHost();
     case "follow": setFollow(el.checked); return refreshHost();
+    case "artists": return updateCards((g) => { g.showArtists = el.checked; });
     case "photo": {
       const file = el.files?.[0];
       if (!file) return;
